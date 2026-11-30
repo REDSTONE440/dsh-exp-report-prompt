@@ -5,3 +5,4 @@ Thumbs.db
 test/smoke-report.txt
 .idea/
 .vscode/
+*.tgz
