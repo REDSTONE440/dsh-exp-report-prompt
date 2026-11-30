@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Lab report prompt",
+    "description": "Composes one complete prompt for an ordinary university lab report from a folder, the subject, reference material, process records and data, a report template, and notes, then previews and edits it before filling the composer or sending it. The entry sits in the row below the composer and in the new-session row. The prompt makes the model read the template first, use only the data in the listed files, and write the .docx back to the chosen folder, with an optional PDF copy; every picked path is checked against the host filesystem. Intended for ordinary university lab reports only — not for professional or rigorous academic experiment reports."
+  }
+}

@@ -1,0 +1,6 @@
+# Bundle patch layer: the row loads this package's Host entry as the plugin
+# half, and the package's `dsh.client` declaration makes the web app load
+# ./client.js as the browser half.
+- insert:
+    - id: exp-report-prompt
+      name: dsh-exp-report-prompt
