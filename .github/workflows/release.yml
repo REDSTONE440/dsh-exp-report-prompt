@@ -23,7 +23,11 @@ jobs:
           node-version: 24
 
       - name: Pack the plugin
-        run: npm pack --pack-destination dist
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          npm pack --pack-destination dist
+          ls -l dist
 
       - name: Take the release notes from CHANGELOG.md
         run: |
