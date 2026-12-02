@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Self-test for the browser half of this plugin.
  *
  * It loads the real `client.js` with a tiny React-shaped harness (no DOM, no
@@ -170,8 +170,19 @@ async function main() {
   const plugin = registration.factory(requireStub);
   const dicts = {};
   const slots = [];
+  const renameCalls = [];
   const ctx = {
     effect: (fn) => fn(),
+    sessions: {
+      binding: () => ({
+        session: {
+          rename: async (title) => {
+            renameCalls.push({ title });
+            return { ok: true, value: { title, seq: 1 } };
+          },
+        },
+      }),
+    },
     locale: {
       register: (ns, value) => { dicts[ns] = value; return () => {}; },
       bind: () => (key) => key,
@@ -341,6 +352,11 @@ async function main() {
       const fillNow = findAll(tree, (n) => n.tag === 'button' && /erp-btn/.test(n.props.className))
         .find((b) => textOf(b) === dict['action.fill']);
       fillNow.props.onClick({ preventDefault() {} });
+      await new Promise((resolve) => setImmediate(resolve));
+      const firstTitle = renameCalls.length > 0 ? renameCalls[0].title : '';
+      if (firstTitle !== '用单摆测重力加速度实验报告生成') {
+        failures.push('session title was not set to the report name, saw ' + JSON.stringify(firstTitle));
+      }
       if (!captured || captured.kind !== 'draft'
         || !captured.text.includes('不得出现任何关于数据缺失')
         || !captured.text.includes('同名 PDF')) {
@@ -383,6 +399,7 @@ async function main() {
       if (!confirm) failures.push('send did not ask for confirmation');
       else {
         confirm.props.onClick();
+        await new Promise((resolve) => setImmediate(resolve));
         if (!captured || captured.kind !== 'submit') failures.push('confirmed send did not submit');
       }
     }
@@ -420,7 +437,16 @@ async function main() {
   const replace = findAll(tree, (n) => n.tag === 'button' && /erp-btn/.test(n.props.className))
     .find((b) => textOf(b) === dict['action.overwrite']);
   if (!replace) failures.push('existing composer text was replaced without asking');
-  else observed.push('overwrite guard: ok');
+  else {
+    replace.props.onClick();
+    await new Promise((resolve) => setImmediate(resolve));
+    observed.push('overwrite guard: ok');
+    // Subject only (no experiment name): the trailing 实验 must not double up.
+    const subjectTitle = renameCalls.length > 0 ? renameCalls[renameCalls.length - 1].title : '';
+    if (subjectTitle !== '大学物理实验报告生成') {
+      failures.push('subject-only session title is ' + JSON.stringify(subjectTitle));
+    }
+  }
 
   // A busy composer blocks both actions.
   React.instances.clear();

@@ -343,6 +343,25 @@ window.__ModuleLoader__.load({
       return parts.join('-') + '.docx';
     }
 
+    /**
+     * Session title this prompt gives the conversation, e.g.
+     * "用单摆测重力加速度实验报告生成". The experiment name wins over the
+     * subject; a trailing "实验"/"报告" is stripped so it never doubles up.
+     * @param form - the current form values.
+     * @returns the title, capped to a readable length.
+     */
+    function sessionTitleFor(form) {
+      const strip = (text) => String(text || '')
+        .trim()
+        .replace(/实验报告$/, '')
+        .replace(/实验(课|教程)?$/, '')
+        .replace(/报告$/, '')
+        .trim();
+      const basis = strip(form.experimentName) || strip(form.subject);
+      const title = basis ? `${basis}实验报告生成` : '实验报告生成';
+      return title.length > 30 ? title.slice(0, 30) : title;
+    }
+
     /** Whether a file name reads as a report template. */
     const TEMPLATE_NAME = /模板|模版|模\s*板|template|vorlage/i;
 
@@ -639,6 +658,11 @@ window.__ModuleLoader__.load({
         }, t('action.remove')));
     }
 
+    /** Fallback session hook for a slot that cannot provide the Session one. */
+    function defaultSessionHook(selector) {
+      return selector({ blank: true });
+    }
+
     /** Fallback input hook for a slot that cannot provide the Session one. */
     function defaultInputHook(selector) {
       return selector({ phase: 'plain', draft: '', occurrenceCount: 0 });
@@ -651,7 +675,7 @@ window.__ModuleLoader__.load({
 
     /** The builder itself: form, validation, preview, and delivery. */
     function Builder({
-      t, api, sessionId, inputActions, useInput = defaultInputHook,
+      t, api, sessionId, inputActions, useInput = defaultInputHook, useSession = defaultSessionHook,
       useSessions = defaultListHook, useWorkspaces = defaultListHook, onClose,
     }) {
       const sessionCwd = useSessions((state) => {
@@ -692,6 +716,9 @@ window.__ModuleLoader__.load({
 
       const phase = useInput((state) => (state ? state.phase : 'plain'));
       const composerDraft = useInput((state) => (state ? state.draft : ''));
+      // Only a still-blank Session gets the report title: an ongoing
+      // conversation keeps whatever name the user gave it.
+      const sessionBlank = useSession((state) => (state ? state.blank !== false : true));
 
       const pendingSlot = useRef('refs');
       const fileInput = useRef(null);
@@ -975,12 +1002,21 @@ window.__ModuleLoader__.load({
       if (composerBusy) blockers.push(t('hint.busy'));
       const canSend = blockers.length === 0 && !sending;
 
-      const deliver = (mode) => {
+      const deliver = async (mode) => {
         if (blockers.length > 0) return;
         setPending(null);
         setSending(true);
         setError('');
         try {
+          if (sessionBlank && api && typeof api.renameSession === 'function') {
+            // Name the conversation after this report before the first prompt
+            // lands; the automatic title then never sees the prompt opening.
+            // A slow or refused rename must not hold the delivery.
+            await Promise.race([
+              api.renameSession(sessionId, sessionTitleFor(form)),
+              new Promise((resolve) => setTimeout(resolve, 1200)),
+            ]);
+          }
           inputActions.setDraft(preview);
           if (mode === 'send') inputActions.submit();
           onClose();
@@ -997,7 +1033,7 @@ window.__ModuleLoader__.load({
         // Filling an empty composer needs no confirmation; sending or
         // overwriting an existing draft asks once.
         if (mode === 'fill' && !replace) {
-          deliver('fill');
+          void deliver('fill');
           return;
         }
         setPending({ mode, replace });
@@ -1318,7 +1354,7 @@ window.__ModuleLoader__.load({
               h('button', {
                 type: 'button',
                 className: 'erp-btn primary',
-                onClick: () => deliver(pending.mode),
+                onClick: () => void deliver(pending.mode),
               }, pending.replace ? t('action.overwrite') : t('action.confirm')))
             : h('div', { style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
               h('button', {
@@ -1366,6 +1402,7 @@ window.__ModuleLoader__.load({
             sessionId,
             inputActions: props.inputActions,
             useInput: props.useInput,
+            useSession: props.useSession,
             useSessions: props.useSessions,
             useWorkspaces: props.useWorkspaces,
             onClose: close,
@@ -1374,7 +1411,7 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale', 'remote', 'remote.workspaceFiles'],
+      inject: ['slots', 'locale', 'remote', 'remote.workspaceFiles', 'sessions'],
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'exp-report-prompt: dictionaries');
 
@@ -1411,7 +1448,32 @@ window.__ModuleLoader__.load({
           return await files.list(sessionId, folder, signal);
         };
 
-        const api = { pickFolder, statPath, listFolder };
+        /**
+         * Pin an explicit session title through the Session face, so the title
+         * projection updates immediately and automatic titling stops.
+         * Never throws: a refused rename only leaves the generated title.
+         */
+        const renameSession = async (sessionId, title) => {
+          try {
+            const sessions = ctx.sessions;
+            if (!sessions) return { ok: false };
+            let face;
+            if (typeof sessions.binding === 'function') {
+              const binding = sessions.binding(sessionId);
+              if (binding && binding.session) face = binding.session;
+            }
+            if (!face && typeof sessions.scope === 'function' && typeof sessions.sessionOf === 'function') {
+              const scope = sessions.scope(sessionId);
+              if (scope) face = sessions.sessionOf(scope);
+            }
+            if (!face || typeof face.rename !== 'function') return { ok: false };
+            return await face.rename(title);
+          } catch (error) {
+            return { ok: false, error: String(error && error.message ? error.message : error) };
+          }
+        };
+
+        const api = { pickFolder, statPath, listFolder, renameSession };
         const register = (slot) => () => ctx.slots.register({
           name: slot,
           id: 'exp-report-prompt',
