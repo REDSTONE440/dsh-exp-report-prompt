@@ -1,0 +1,48 @@
+name: release
+
+# Pushing a v* tag packs the plugin and publishes a GitHub Release with the
+# tarball attached, so a release never depends on one machine's credentials.
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Pack the plugin
+        run: npm pack --pack-destination dist
+
+      - name: Take the release notes from CHANGELOG.md
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          awk -v ver="$version" '
+            $0 ~ "^## \\[" ver "\\]" { printing = 1; print; next }
+            printing && /^## \[/ { exit }
+            printing { print }
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            printf 'Release %s\n' "$GITHUB_REF_NAME" > notes.md
+          fi
+          cat notes.md
+
+      - name: Publish the release with the tarball
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.tgz \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file notes.md
