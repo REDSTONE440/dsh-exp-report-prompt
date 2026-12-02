@@ -294,25 +294,46 @@ async function main() {
       if (!sendNow || sendNow.props.disabled) failures.push('send stayed disabled with a complete form');
       if (sendNow && sendNow.props.title) failures.push('enabled send button kept the disabled title');
 
-      // Hard requirements: defaults, then switch discipline, figures, and PDF.
+      // Hard requirements: defaults, then each new switch.
       if (!prompt.includes('禁止编造')) failures.push('strict discipline text missing from the default prompt');
       if (!prompt.includes('300 dpi')) failures.push('standard figure text missing from the default prompt');
       if (prompt.includes('PDF')) failures.push('prompt mentions PDF while the option is off');
+      // A physics subject turns error analysis on by default.
+      if (!prompt.includes('A 类与 B 类')) failures.push('physics subject did not enable error analysis');
 
       const choiceButton = (label) => findAll(tree, (n) => n.tag === 'button')
         .find((b) => textOf(b) === label);
-      choiceButton(dict['discipline.free']).props.onClick({ preventDefault() {} });
+      const checkbox = (id) => find(tree, (n) => n.tag === 'input' && n.props.id === id);
+
+      // A digital-electronics subject turns it off again (untouched by hand).
+      const subjectInput = find(tree, (n) => n.tag === 'input' && n.props.id === 'erp-subject');
+      subjectInput.props.onChange({ target: { value: '数字电子技术' } });
+      tree = React.mount(React.createElement(dock.component, props));
+      const digital = find(tree, (n) => n.tag === 'textarea' && n.props.className === 'erp-preview').props.value;
+      if (!digital.includes('本次不要求做误差与不确定度分析')) {
+        failures.push('non-science subject did not turn error analysis off');
+      }
+      if (!checkbox('erp-error-analysis') || checkbox('erp-error-analysis').props.checked) {
+        failures.push('error-analysis checkbox is not off for a digital-electronics subject');
+      }
+
+      choiceButton(dict['discipline.silent']).props.onClick({ preventDefault() {} });
       tree = React.mount(React.createElement(dock.component, props));
       choiceButton(dict['figures.simple']).props.onClick({ preventDefault() {} });
       tree = React.mount(React.createElement(dock.component, props));
-      const pdfBox = find(tree, (n) => n.tag === 'input' && n.props.type === 'checkbox');
-      if (!pdfBox) failures.push('PDF checkbox missing');
-      else pdfBox.props.onChange({ target: { checked: true } });
+      checkbox('erp-figures-on-demand').props.onChange({ target: { checked: true } });
+      tree = React.mount(React.createElement(dock.component, props));
+      choiceButton(dict['reportDetail.detailed']).props.onClick({ preventDefault() {} });
+      tree = React.mount(React.createElement(dock.component, props));
+      checkbox('erp-export-pdf').props.onChange({ target: { checked: true } });
       tree = React.mount(React.createElement(dock.component, props));
 
       const tuned = find(tree, (n) => n.tag === 'textarea' && n.props.className === 'erp-preview').props.value;
-      if (!tuned.includes('允许按常规实验经验补齐')) failures.push('lenient discipline was not written into the prompt');
+      if (!tuned.includes('不得出现任何关于数据缺失')) failures.push('silent discipline was not written into the prompt');
+      if (tuned.includes('在最后列出缺什么')) failures.push('silent discipline still carries the strict missing-data instruction');
       if (!tuned.includes('约 200 dpi')) failures.push('simple figure level was not written into the prompt');
+      if (!tuned.includes('图表按需生成')) failures.push('on-demand figures were not written into the prompt');
+      if (!tuned.includes('不超过 25 行')) failures.push('detailed report level was not written into the prompt');
       if (!tuned.includes('同名 PDF')) failures.push('PDF export requirement missing from the prompt');
       observed.push('tuned prompt chars=' + tuned.length);
 
@@ -321,7 +342,7 @@ async function main() {
         .find((b) => textOf(b) === dict['action.fill']);
       fillNow.props.onClick({ preventDefault() {} });
       if (!captured || captured.kind !== 'draft'
-        || !captured.text.includes('允许按常规实验经验补齐')
+        || !captured.text.includes('不得出现任何关于数据缺失')
         || !captured.text.includes('同名 PDF')) {
         failures.push('fill did not write the tuned prompt into the composer');
       }
