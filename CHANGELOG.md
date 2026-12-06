@@ -1,7 +1,13 @@
-﻿# Changelog
+# Changelog
 
 本项目的所有值得注意的改动都记在这里。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [1.1.2] - 2026-12-06
+
+### 修复
+
+- 1.1.1 的 `package.json` 与 `CHANGELOG.md` 被写成了带 UTF-8 BOM 的文件，DSH 读取插件清单时 JSON 解析失败，插件因此在「插件」页面显示为不可用（`Unexpected token '﻿'`）。已去掉 BOM。
+- 自检脚本新增清单回归检查：读取 `package.json` 并断言无 BOM、可解析、`dsh.bundle` 与 `dsh.client` 齐全。
 ## [1.1.1] - 2026-12-02
 
 ### 修复

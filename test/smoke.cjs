@@ -138,6 +138,25 @@ async function main() {
   const observed = [];
   const source = fs.readFileSync(path.join(__dirname, '..', 'client.js'), 'utf8');
 
+  // The Host reads package.json as UTF-8 JSON; a BOM makes the bundle
+  // unreadable and the plugin shows up as unavailable.
+  const manifestRaw = fs.readFileSync(path.join(__dirname, '..', 'package.json'));
+  if (manifestRaw.length >= 3 && manifestRaw[0] === 0xEF && manifestRaw[1] === 0xBB && manifestRaw[2] === 0xBF) {
+    failures.push('package.json starts with a UTF-8 BOM');
+  }
+  let manifest = null;
+  try {
+    manifest = JSON.parse(manifestRaw.toString('utf8'));
+  } catch (error) {
+    failures.push('package.json is not valid JSON: ' + error.message);
+  }
+  if (manifest) {
+    if (!manifest.name || !manifest.version) failures.push('package.json lacks name or version');
+    if (!manifest.dsh || !manifest.dsh.bundle || !manifest.dsh.bundle.patch) failures.push('package.json lacks dsh.bundle.patch');
+    if (!manifest.dsh || !manifest.dsh.client || manifest.dsh.client.platform !== 'web') failures.push('package.json lacks dsh.client with platform web');
+    observed.push('manifest: ' + manifest.name + ' v' + manifest.version);
+  }
+
   let registration = null;
   global.window = {
     __ModuleLoader__: { load: ({ id, factory }) => { registration = { id, factory }; } },
